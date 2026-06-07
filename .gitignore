@@ -1,0 +1,5 @@
+node_modules/
+books.json
+bargains.txt
+bargains_log.txt
+.DS_Store
