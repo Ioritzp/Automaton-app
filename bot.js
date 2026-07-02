@@ -15,98 +15,124 @@ const TELEGRAM_BOT_TOKEN = 'your_telegram_bot_token_here';
 const TELEGRAM_CHAT_ID = 'your telegram chat_id_here';
 
 
-//url and interval variables
-const url = 'books.toscrape.com';
+//interval variable
 const scrapeInterval = 60 * 60 * 1000; 
 
-async function scrapeData() {
+async function scrapeData(page) {
+    const BASE_URL = `https://www.fnac.es/n132181/Juegos-de-mesa/Juegos-de-mesa-de-estrategia`;
 
     try{
+        const url = `${BASE_URL}?PageIndex=${page}`;
         console.log('Starting bot for data scrapping. Scrapped web: ' + url);
 
-        const response = await axios.get('http://' + url);
+        //TODO: Avoid being blocked by the website by using a proxy or rotating user agents. the user-agent isnt working. 
+        const {response} = await axios.get(url, {
+            headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                "Accept-Language": "es-ES,es;q=0.9",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Referer": "https://www.fnac.es/",
+                "Connection": "keep-alive"
+            }
+        });
         const html = response.data;
 
         const $ = cheerio.load(html);
         
-        const bookCollection = [];
-        const bargainCollection = [];
+        const articleCollection = [];
+
 
         const pageTitle = $('title').text();
         console.log('Connection successful. Page title: ' + pageTitle);
 
-        $('.product_pod').each((index, element) => {
-            const bookTitle = $(element).find('h3 a').attr('title');
-            const bookPrice = $(element).find('.price_color').text();
+        $('.Article-MosaicItem').each((index, element) => {
+            const articleName = $(element).find('.thumbnail-TitleLink').attr('data-subcomponentid').text();
+            const articleType = $(element).find('.thumbnail-sub').find('.span').text();
+            const articlePrice = $(element).find('.thumbnail-price').text();
 
-            const numericPrice = parseFloat(bookPrice.replace('£', ''));
+            console.log('data test: ' + `Article ${index + 1}: ${articleName} | Type: ${articleType} | Price: ${articlePrice}`);
 
 
-            const bookObject = {
+            const articleObject = {
                 id: index + 1,
-                title: bookTitle,
-                price: numericPrice,
-                currency: '£',
+                title: articleName,
+                type: articleType,
+                price: articlePrice,
                 scrapedTime: new Date().toISOString()
             }
-            bookCollection.push(bookObject);
-
-            if (numericPrice < 20) {
-                bargainCollection.push(bookObject);
-            }
-         
+            articleCollection.push(articleObject);
+      
         });
 
-        const jsonData = JSON.stringify(bookCollection, null, 2);
+        return articleCollection;
 
-        if (bargainCollection.length > 0) {
-            console.log('{bargainCollection.length} bargains found. Updating list');
-            console.log('Checking previous data');
-
-            let bargainsLog = "";
-            try {
-                bargainsLog = await fs.readFile('bargains_log.txt', 'utf-8');
-            } catch (fileError) {
-                console.log('No previous bargains log file found. A new one will be created.');
-            }
-
-            let bargainsReport = `--- Bargain report --- (${new Date().toLocaleDateString()}) ---\n\n`;
-            if(bargainsLog === "") {
-                bargainsLog += `---Bargains log --- Last update:(${new Date().toLocaleDateString()})---\n`;
-            }
-
-            let newAdditionToLog = "";
-            bargainCollection.forEach(book => {
-
-                if (!bargainsLog.includes(book.title)) {
-                    newAdditionToLog += `Title: ${book.title}\nPrice: ${book.price} ${book.currency}\n ${book.scrapedTime}\n\n`;
-                }
-                
-                bargainsReport += `Title: ${book.title}\nPrice: ${book.price} ${book.currency}\n ${book.scrapedTime}\n\n`;
-
-                
-            });
-
-            let telegramAlert = `New bargain found! \n\n`;
-            telegramAlert += bargainsReport;
-            await sendTelegramAlert(telegramAlert);
-
-            const UpdatedLog = bargainsLog + newAdditionToLog;
-            await fs.writeFile('bargains.txt', bargainsReport, 'utf-8');
-            await fs.writeFile('bargains_log.txt', UpdatedLog, 'utf-8');
-
-        } else{
-            console.log('No bargains found.');
-        }
-
-        console.log('Data scrapped successfully. Saving to file books.json. Wait');
-        await fs.writeFile('books.json', jsonData, 'utf-8');
-
-        console.log('Data saved successfully to books.json.');
     }
     catch (error) {
         console.error('Error occurred while scraping data: ' + error.message);
     }
+}
+
+async function scrapeAllPages() {
+    const localStoredInventory = [];
+    let page = 1;
+    let allProducts = [];
+
+    while (true){
+        const products = await scrapeData(page);
+        if (products.length === 0) break;
+        allProducts = allProducts.concat(products);
+        page++;
+        
+    }
+
+     const jsonData = JSON.stringify(allProducts, null, 2);
+
+    if (localStoredInventory.length > 0) {
+        console.log('{localStoredInventory.length} articles found. Updating list');
+        console.log('Checking previous data');
+
+        let inventoryLog = "";
+        try {
+             inventoryLog = await fs.readFile('inventory.txt', 'utf-8');
+        } catch (fileError) {
+            console.log('No previous inventory file found. A new one will be created.');
+        }
+
+        let Report = `--- New inventory report --- (${new Date().toLocaleDateString()}) ---\n\n`;
+        if(inventoryLog === "") {
+            inventoryLog += `---Inventory log --- Last update:(${new Date().toLocaleDateString()})---\n`;
+        }
+
+        let newAdditionToLog = "";
+        localStoredInventory.forEach(article => {
+
+            if (!inventoryLog.includes(article.title)) {
+                newAdditionToLog += `Title: ${article.title}\nPrice: ${article.price} \n ${article.type}\n ${article.scrapedTime}\n\n`;
+            }
+                
+            Report += `Title: ${article.title}\nPrice: ${article.price} \n ${article.type}\n ${article.scrapedTime}\n\n`;
+
+                
+        });
+
+        let telegramAlert = `New report generated! \n\n`;
+        telegramAlert += Report;
+        await sendTelegramAlert(telegramAlert);
+
+        const UpdatedLog = inventoryLog + newAdditionToLog;
+        await fs.writeFile('inventory.txt', Report, 'utf-8');
+        await fs.writeFile('inventory_log.txt', UpdatedLog, 'utf-8');
+
+    } else{
+        console.log('No articles found.');
+    }
+
+    console.log('Data scrapped successfully. Saving to file articles.json. Wait');
+    await fs.writeFile('articles.json', jsonData, 'utf-8');
+
+    console.log('Data saved successfully to articles.json.');
+
+    return allProducts;
 }
 
 async function sendTelegramAlert(message) {
@@ -128,7 +154,7 @@ async function sendTelegramAlert(message) {
 }
 
 
-scrapeData();
+scrapeAllPages().then(console.log);
 /*
 console.log('Initializing bot. Execution interval: ' + scrapeInterval / (60 * 1000) + ' minutes.');
 scrapeData();
